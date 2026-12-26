@@ -2,10 +2,13 @@ using Http11;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 sealed partial class Wire {
-    async Task<HttpField[]> ReadTrailers() {
+    // PayloadAvailable awaits each result once, as required by the pooled builder.
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    async ValueTask<HttpField[]> ReadTrailers() {
         List<HttpField>? pending = null;
         int budget=Http11.Limits.SectionBytes;
         while (true) {
