@@ -47,7 +47,7 @@ def pause_reader(stack, address):
     return peer, reader
 
 
-def compete(address, capacity, pid, close_promptly):
+def compete(address, capacity, pid, close_promptly, *, prefix=0):
     with ExitStack() as stack:
         slow, reader = pause_reader(stack, address)
         uploads = []
@@ -60,7 +60,7 @@ def compete(address, capacity, pid, close_promptly):
             uploads.append((peer, stream, data))
 
         owner, first = connect(stack, address)
-        owner.sendall(request(b"GET", b"/"))
+        owner.sendall(request(b"GET", b"/") + FINAL[:prefix])
         response(first, 200, HELLO)
         pending = {}
         for i in range(WAITERS):
@@ -71,7 +71,7 @@ def compete(address, capacity, pid, close_promptly):
         assert not select.select(list(pending), [], [], QUIET_SECONDS)[0], "served above capacity"
         full = sockets(pid)
         start = time.monotonic()
-        owner.sendall(FINAL)
+        owner.sendall(FINAL[prefix:])
         owner.shutdown(socket.SHUT_WR)
         finish(first)
         # In the control each peer returns FIN immediately after reading EOF.
@@ -117,6 +117,9 @@ def probe(address):
 
 def measure(name, trials):
     command, port = EXAMPLES[name]
+    # The C# listener may retire an idle owner after the same 100 ms that
+    # we wait for the queue. Hold its closing GET at the final empty line.
+    prefix = len(FINAL) - 2 if name == "csharp" else 0
     if name == "rattle":
         binary = Path(command[0])
         assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
@@ -131,7 +134,7 @@ def measure(name, trials):
             for prompt in (trial % 2 == 0, trial % 2 != 0):
                 before = memory(pid, "smaps_rollup", "Rss")
                 start = cpu()
-                full, elapsed, reuse = compete(address, CAPACITY[name], pid, prompt)
+                full, elapsed, reuse = compete(address, CAPACITY[name], pid, prompt, prefix=prefix)
                 probe(address)
                 cost = cpu() - start
                 deadline = time.monotonic() + RECOVERY_SECONDS

@@ -61,8 +61,8 @@ python tla/check-isolation.py
 python -m bench.recovery
 ```
 
-1. Start a binary echo with a small client receive window. Wait for the first response byte, then stop reading the 8 MiB response. Keep all but two slots in a separate partial upload after 100 Continue. One final client holds an idle keep-alive.
-2. Queue four distinguishable echo requests, each pipelined with a closing GET. Require no readable response for 100 ms. Free the idle slot. Check every body, successor and EOF in any admission order, then probe the same slot.
+1. Start a binary echo with a small client receive window. Wait for the first response byte, then stop reading the 8 MiB response. Keep all but two slots in a separate partial upload after 100 Continue. One final client holds a keep-alive connection. In the current C# run it starts the closing GET and withholds the last empty line so the listener cannot retire the connection as idle during the queue check.
+2. Queue four distinguishable echo requests, each pipelined with a closing GET. Require no readable response for 100 ms. Start the clock and finish sending the owner's closing GET. Check every body, successor and EOF in any admission order, then probe the same slot.
 3. Resume the slow reader and every upload. Verify their exact bytes and successors, probe a fresh connection and check socket counts.
 
 The test samples backpressure on loopback. It cannot tell exactly when a
