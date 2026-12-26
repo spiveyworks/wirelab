@@ -12,6 +12,8 @@ The [CPU and memory comparison](../../bench/LIBRARY.md) measures the same applic
 
 ## What we observed
 
+The table records the original comparison. The current [C# request policy](../../spec/EXTENSIONS.md) rejects chunk extensions. The C# run now checks 34 successful PUT/GET pairs and one empty 400 response followed by connection close for `3;id=1`.
+
 The table isolates the first 35 cases. They check whether an application can distinguish an actual trailer from a similarly named initial field or an announcement.
 
 | HTTP engine | Application used | Correct payload and successor | Trailer signal from the handler |

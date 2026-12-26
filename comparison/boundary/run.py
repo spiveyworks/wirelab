@@ -42,13 +42,21 @@ def read(peer):
         return reply.status, reply.read(), reply.getheader(MARKER)
 
 
-def check_origin(engine, port, index, fields, first, last, expect_note):
+def check_origin(engine, port, index, fields, first, last, expect_note, *, reject=False):
     # Only issue GET after reading the PUT response. One socket, no automatic retries.
     item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
     with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
         peer.sendall(b"PUT " + item + fields + b"\r\n" + first)
         if last:
             peer.sendall(last)
+        if reject:
+            with peer.makefile("rb") as reader:
+                headers = read_head(reader, 400)
+                assert headers.get_all("Content-Length") == ["0"], headers
+                assert "Transfer-Encoding" not in headers and MARKER not in headers, headers
+                assert headers.get("Connection", "").lower() == "close", headers
+                assert reader.read(1) == b"", "expected EOF after rejection"
+            return
         status, _, observed = read(peer)
         assert status == 201, status
         if engine != "nginx":
@@ -419,12 +427,19 @@ def main():
             offers = offer_cases()
         for engine, command in commands.items():
             port = PORTS[engine]
+            accepted = 0
             with server(command, port):
                 for index, (case, *parts) in enumerate(cases):
+                    # A valid extension still violates the C# request policy (spec/EXTENSIONS.md).
+                    reject = engine == "C#" and case == "extension"
                     try:
-                        check_origin(engine, port, index, *parts)
+                        check_origin(engine, port, index, *parts, reject=reject)
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
+                    if reject:
+                        print(engine, case, "PUT 400 with empty body and connection close", flush=True)
+                    else:
+                        accepted += 1
                 check_pipeline(engine, port)
                 check_replacement(engine, port)
                 check_bodyless(engine, port)
@@ -448,7 +463,7 @@ def main():
                 replay_fields(engine, links, TIMEOUT)
                 replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
-            print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
+            print(engine, accepted, "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
 
 if __name__ == "__main__":
