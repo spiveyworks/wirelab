@@ -43,7 +43,7 @@ def read(peer):
 
 
 def check_origin(engine, port, index, fields, first, last, expect_note, *, reject=False):
-    # Only issue GET after reading the PUT response. One socket, no automatic retries.
+    # Read the PUT response first. Successful requests must reuse the socket.
     item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
     with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
         peer.sendall(b"PUT " + item + fields + b"\r\n" + first)
@@ -56,6 +56,11 @@ def check_origin(engine, port, index, fields, first, last, expect_note, *, rejec
                 assert "Transfer-Encoding" not in headers and MARKER not in headers, headers
                 assert headers.get("Connection", "").lower() == "close", headers
                 assert reader.read(1) == b"", "expected EOF after rejection"
+            # A refused PUT must leave its unique key absent.
+            with socket.create_connection(("127.0.0.1", port), TIMEOUT) as fresh:
+                fresh.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
+                result = read(fresh)[:2]
+                assert result == (404, b""), result
             return
         status, _, observed = read(peer)
         assert status == 201, status
@@ -437,7 +442,7 @@ def main():
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
                     if reject:
-                        print(engine, case, "PUT 400 with empty body and connection close", flush=True)
+                        print(engine, case, "PUT 400 and close, then GET 404 on a fresh connection", flush=True)
                     else:
                         accepted += 1
                 check_pipeline(engine, port)
