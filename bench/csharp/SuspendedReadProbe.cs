@@ -1,9 +1,9 @@
 using System.Threading.Tasks.Sources;
 using Http11;
 
-// Every mode splits Host at the same byte. The driver withholds selected
+// Split inside Host or the trailer section. The driver withholds selected
 // fragments until the server has returned and registered its continuation.
-sealed class SuspendedReadProbe(bool delayFirst, bool delayField) : ProbeStream, IValueTaskSource<int>
+sealed class SuspendedReadProbe(bool delayFirst, bool delayField, bool trailers) : ProbeStream, IValueTaskSource<int>
 {
     const int Batch = 64, Rounds = 128;
     readonly int owner = Environment.CurrentManagedThreadId;
@@ -19,8 +19,18 @@ sealed class SuspendedReadProbe(bool delayFirst, bool delayField) : ProbeStream,
 
     int Deliver(Memory<byte> destination)
     {
-        var bytes = (reads & 1) == 0 ? "st: example.org\r\n\r\n"u8 :
-            (replies & 1) == 0 ? "GET /a HTTP/1.1\r\nHo"u8 : "GET /b HTTP/1.1\r\nHo"u8;
+        bool second = (reads & 1) == 0;
+        bool a = (replies & 1) == 0;
+        ReadOnlySpan<byte> bytes;
+        if (!trailers)
+            bytes = second ? "st: example.org\r\n\r\n"u8 :
+                a ? "GET /a HTTP/1.1\r\nHo"u8 : "GET /b HTTP/1.1\r\nHo"u8;
+        else if (a)
+            bytes = second ? "es\r\n\r\n"u8 :
+                "POST /a HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\nX-End: y"u8;
+        else
+            bytes = second ? "\n"u8 :
+                "POST /b HTTP/1.1\r\nHost: example.org\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nb\r\n0\r\n\r"u8;
         bytes.CopyTo(destination.Span);
         return bytes.Length;
     }
@@ -56,10 +66,15 @@ sealed class SuspendedReadProbe(bool delayFirst, bool delayField) : ProbeStream,
     ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
     {
         CheckThread();
-        if (handled != replies || reads != 2 * (replies + 1) || request.Method != "GET" ||
-            request.Target != ((replies & 1) == 0 ? "/a" : "/b") || request.Authority != "example.org" ||
-            request.Headers.Count != 1 || request.Headers[0] != new HttpField("host", "example.org"))
+        bool a = (replies & 1) == 0;
+        if (handled != replies || reads != 2 * (replies + 1) || request.Method != (trailers ? "POST" : "GET") ||
+            request.Target != (a ? "/a" : "/b") || request.Authority != "example.org" ||
+            request.Headers.Count != (trailers ? 2 : 1) || request.Headers[0] != new HttpField("host", "example.org"))
             throw new InvalidDataException("Unexpected request or successor");
+        if (trailers && (request.Headers[1] != new HttpField("transfer-encoding", "chunked") ||
+            !request.Body.Span.SequenceEqual(a ? "a"u8 : "b"u8) || request.Trailers.Count != (a ? 1 : 0) ||
+            (a && request.Trailers[0] != new HttpField("x-end", "yes"))))
+            throw new InvalidDataException("Unexpected payload or trailer");
         handled++;
         return new(new HttpResponse(200));
     }
@@ -112,13 +127,14 @@ sealed class SuspendedReadProbe(bool delayFirst, bool delayField) : ProbeStream,
         Console.WriteLine($"{mode},{Rounds},{handled},{reads},{registrations},{suspensions},{replies},{allocated}");
     }
 
-    public static void Run()
+    public static void Run(bool trailers = false)
     {
         Console.WriteLine("mode,connections,requests,reads,registrations,suspensions,replies,allocated_bytes");
         foreach (var (mode, first, field) in new[] {
-            ("inline", false, false), ("first", true, false), ("field", false, true), ("both", true, true) })
+            ("inline", false, false), ("first", true, false),
+            (trailers ? "trailer" : "field", false, true), ("both", true, true) })
         {
-            using var peer = new SuspendedReadProbe(first, field);
+            using var peer = new SuspendedReadProbe(first, field, trailers);
             peer.Measure(mode);
         }
     }

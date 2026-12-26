@@ -19,6 +19,12 @@ if (args is ["--suspended-reads"])
     return;
 }
 
+if (args is ["--suspended-trailers"])
+{
+    SuspendedReadProbe.Run(trailers: true);
+    return;
+}
+
 if (args is ["--forward", var engine, var peerPort, var warmup, var requests])
 {
     await ForwardProbe.Run(engine, int.Parse(peerPort), int.Parse(warmup), int.Parse(requests));

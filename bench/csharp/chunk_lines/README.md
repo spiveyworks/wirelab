@@ -2,7 +2,13 @@
 
 # How expensive is one string per chunk?
 
-All four requests deliver the same 128 bytes to a buffered .NET 11 handler. **The extra managed allocation from splitting a single chunk into 128 fell from 3,040 bytes to zero.** The server still allocates 919.625 bytes per chunked request on average in this hosted workload, including its share of connection setup.
+The current server [rejects request chunk extensions](../../../spec/NOT-SUPPORTED.md).
+The last workload below now gets a 400 before the handler runs. The current
+[probe](ChunkLineProbe.cs) keeps the first three workloads and checks a 16-byte
+or 4,096-byte trailer value instead. Its CSV reports `trailer_bytes` in place of
+`extension_bytes`. The historical samples below are unchanged.
+
+In the original experiment all four requests delivered the same 128 bytes to a buffered .NET 11 handler. **The extra managed allocation from splitting a single chunk into 128 fell from 3,040 bytes to zero.** The server allocated 919.625 bytes per chunked request on average in this hosted workload, including its share of connection setup.
 
 | Request | Managed bytes/request before → after | Median server process CPU µs/request before → after |
 |---|---:|---:|
@@ -21,7 +27,7 @@ The [probe](ChunkLineProbe.cs) checks every dispatch, payload byte, trailer coun
 
 ## Reproduce on Linux
 
-Use the same .NET 11 SDK for both builds. The old revision lacks this probe, so build the probe once with the new library and change only the library DLL at runtime.
+Run these commands from a checkout of [347e7e5b](https://github.com/davidfowl/wirelab/tree/347e7e5b) for the original four workloads. Use the same .NET 11 SDK for both builds. The old revision lacks this probe, so build the probe once with the new library and change only the library DLL at runtime.
 
 ```sh
 source env.sh
