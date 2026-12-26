@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../../src/csharp/IdleSlots.cs" Link="IdleSlots.cs" />
+    <Compile Include="../../../../src/csharp/TimerlessPause.cs" Link="TimerlessPause.cs" />
   </ItemGroup>
 </Project>

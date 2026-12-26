@@ -44,10 +44,6 @@ sealed partial class Wire
         return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
     }
 
-    // Needs no timer, but holds a pool thread. Keep it short and let the caller
-    // try again, so that a stop is seen soon and retries cannot spin.
-    internal static void TimerlessPause(TimeSpan wanted) => Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 1, 10));
-
     static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
     {

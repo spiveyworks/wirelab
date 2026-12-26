@@ -9,7 +9,7 @@ SERVER, IDLE = "src/csharp/Server.cs", "src/csharp/IdleSlots.cs"
 CHANGES = {
     "let a refused timer end the slot": (SERVER, "                    catch (Exception)\n                    {\n                        // The host's clock",
         "                    catch (Exception) when (accepting.IsCancellationRequested)\n                    {\n                        // The host's clock", "accept", "ended some of them"),
-    "retry at once": (SERVER, "Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 1, 10))", "Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 0, 0))",
+    "retry at once": ("src/csharp/TimerlessPause.cs", "Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 1, 10))", "Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 0, 0))",
         "accept", "The slots are spinning"),
     "let a refused timer end the watch over idle connections": (IDLE, "catch (Exception) when (!accepting.IsCancellationRequested)",
         "catch (System.IO.IOException) when (!accepting.IsCancellationRequested)", "idle", "ended the watch over idle connections"),
