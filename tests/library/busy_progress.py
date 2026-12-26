@@ -117,9 +117,10 @@ def observe(trace, rows, failures):
             if event.name == "respond":
                 dispatch.setdefault(event.port, []).append(event.ns)
         for peer in trace["clients"]:
-            for start, response, end in zip(peer["sends"], dispatch[peer["port"]],
-                                             peer["replies"], strict=True):
-                timeline.ordered(start, response, end)
+            for port, span in timeline.exchanges(peer):
+                for start, response, end in zip(peer["sends"][span], dispatch.get(port, []),
+                                                 peer["replies"][span], strict=True):
+                    timeline.ordered(start, response, end)
     results = []
     for failure in failures:
         try:
@@ -181,7 +182,8 @@ def queue_delay(waiter, rows):
     # precede or follow it. A positive poll only bounds time in the backlog.
     accepted = timeline.one([r for r in rows if r.port == waiter["port"]], "accept")
     timeline.ordered(waiter["start"], accepted.ns, waiter["received"])
-    polls = [r.ns for r in rows if r.name == "queued" and waiter["start"] <= r.ns <= accepted.ns]
+    polls = [r.ns for r in rows if r.name in ("queued", "handover")
+             and waiter["start"] <= r.ns <= accepted.ns]
     return dict(start_to_accept_ms=(accepted.ns - waiter["start"]) / MS,
                 poll_to_accept_ms=(accepted.ns - min(polls)) / MS if polls else None,
                 accept_to_reply_ms=(waiter["received"] - accepted.ns) / MS)

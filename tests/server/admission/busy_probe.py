@@ -56,6 +56,10 @@ var options = new ServerOptions"""),
         ("using (read) read!.Cancel();", "trace.BeforeCancel(); using (read) read!.Cancel(); trace.Cancelled();"),
         ("Peer?.Shutdown(SocketShutdown.Receive);", 'Peer?.Shutdown(SocketShutdown.Receive); Trace.Log("shutdown");'),
         (".Close(oldest[i].Since)", ".Close(oldest[i].Since, latest + IntervalMs)"),
+        # A worker can see the waiting client and announce a final reply
+        # before the watcher polls. Keep this distinct from a watcher scan.
+        ("slot.Claim = now;", """slot.Claim = now;
+        Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 handover 0 0");"""),
         ("if (HasWaiter()) CloseLongestIdle();", """if (HasWaiter())
                 {
                     Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 queued 0 0");
@@ -86,7 +90,10 @@ var options = new ServerOptions"""),
                 try { await Serve(accepted); }"""),
         ("idle.Release(slot);", 'idle.Release(slot);\n                        slot.Trace.Log("release");'),
         ("socket.Shutdown(SocketShutdown.Send);", 'socket.Shutdown(SocketShutdown.Send); slot.Trace.Log("close");'),
-        (reply, 'idleSlot?.Trace.Log("respond");\n                ' + reply + '\n                idleSlot?.Trace.Log("replied");'),
+        (reply, """idleSlot?.Trace.Log("respond");
+                bool keepServing = await app.RespondAsync(this, head, headers, stage, trailers, timeout);
+                idleSlot?.Trace.Log("replied");
+                if (!keepServing) return;"""),
     ])
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=app, check=True, timeout=300)

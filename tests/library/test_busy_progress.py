@@ -1,4 +1,5 @@
 """Negative controls for the two C# progress schedules. No real timers."""
+from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -13,6 +14,62 @@ def peer(port):
     return dict(port=port, sends=[0, MS, 37 * MS], sent=[MS, 37 * MS],
                 replies=[MS, 2 * MS, 38 * MS],
                 sleep=[[3 * MS, 36 * MS], [38 * MS, 68 * MS]])
+
+
+@patch.dict(idle_slots.SLOTS, csharp=1)
+class Reconnect(TestCase):
+    def setUp(self):
+        # Reply 5 announces the close. The waiter takes the slot before
+        # the same busy client returns on a new socket for request 6.
+        sends = [(40 * n + 1) * MS for n in range(41)]
+        self.client = dict(port=101, sends=sends, replies=[t + 4 * MS for t in sends],
+                           reconnected=[[5, 102]])
+        waiter = dict(port=103, start=190 * MS, connected=191 * MS, sent=192 * MS, received=210 * MS)
+        self.trace = dict(mode="busy", split=False, clients=[self.client], waiter=waiter)
+        self.rows = [
+            Event(0, 0, 101, "accept", 0, 0),
+            Event(202 * MS, -1, 0, "handover", 0, 0),
+            Event(205 * MS, 0, 101, "close", 0, 0),
+            Event(206 * MS, 0, 101, "release", 0, 0),
+            Event(207 * MS, 0, 103, "accept", 0, 0),
+            Event(208 * MS, 0, 103, "respond", 0, 0),
+            Event(209 * MS, 0, 103, "replied", 0, 0),
+            Event(211 * MS, 0, 103, "close", 0, 0),
+            Event(212 * MS, 0, 103, "release", 0, 0),
+            Event(213 * MS, 0, 102, "accept", 0, 0),
+        ]
+        for n, sent in enumerate(sends):
+            port = 101 if n <= 5 else 102
+            self.rows.append(Event(sent + 2 * MS, 0, port, "respond", 0, 0))
+            self.rows.append(Event(sent + 3 * MS, 0, port, "replied", 0, 0))
+
+    def test_announced_reply_belongs_to_original_socket(self):
+        self.assertEqual(progress.observe(self.trace, self.rows, failures=[]), [])
+
+    def test_wrong_reconnect_boundary(self):
+        self.client["reconnected"] = [[6, 102]]
+        with self.assertRaises(ValueError):
+            progress.observe(self.trace, self.rows, failures=[])
+
+    def test_no_requests_after_last_reply(self):
+        self.client["reconnected"].append([40, 104])
+        self.assertEqual(progress.observe(self.trace, self.rows, failures=[]), [])
+
+    def test_ambiguous_reconnect(self):
+        for change in ([4, 104], [7, 101], [7, 103]):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.client["reconnected"] = [[5, 102], change]
+                progress.observe(self.trace, self.rows, failures=[])
+
+    def test_dispatch_on_old_socket(self):
+        first = next(e for e in self.rows if e.port == 102 and e.name == "respond")
+        rows = [replace(e, port=101) if e == first else e for e in self.rows]
+        with self.assertRaises(ValueError):
+            progress.observe(self.trace, rows, failures=[])
+
+    def test_handover_observes_waiter_before_watcher_poll(self):
+        delay = progress.queue_delay(self.trace["waiter"], self.rows)
+        self.assertEqual(delay["poll_to_accept_ms"], 5)
 
 
 class Progress(TestCase):

@@ -173,6 +173,20 @@ def exchange(rows, client, index):
     return dict(send=sent, read=read, resume=resume, respond=start, replied=writes[index], received=received)
 
 
+def exchanges(peer):
+    """Yield each connection and its slice of the logical client's requests."""
+    port, begin = peer["port"], 0
+    total = len(peer["sends"])
+    for number, next_port in peer.get("reconnected", []):
+        # The closing reply still belongs to the old socket.
+        if not begin <= number < total:
+            raise ValueError("invalid reconnect order")
+        yield port, slice(begin, number + 1)
+        port, begin = next_port, number + 1
+    if begin < total:
+        yield port, slice(begin, total)
+
+
 def inspect(trace, log):
     mode = trace["mode"]
     peers = trace["clients"]
@@ -190,14 +204,22 @@ def inspect(trace, log):
     if mode == "busy":
         ordered(waiter["start"], waiter["connected"], waiter["sent"], waiter["received"])
         ordered(waiter["start"], admitted.ns, one(waiting, "respond").ns, waiter["received"])
-        for peer in peers:
-            entries = groups[peer["port"]]
-            connection(entries, capacity)
-            if not failure and not (len(peer["sends"]) == len(peer["replies"]) ==
-                                    sum(e.name == "replied" for e in entries) == 41):
-                raise ValueError("incomplete busy schedule")
         if not failure:
+            seen = {waiter["port"]}
+            for peer in peers:
+                if not len(peer["sends"]) == len(peer["replies"]) == 41:
+                    raise ValueError("incomplete busy schedule")
+                for port, span in exchanges(peer):
+                    if port in seen:
+                        raise ValueError("duplicate busy connection")
+                    seen.add(port)
+                    entries = groups[port]
+                    connection(entries, capacity)
+                    if sum(e.name == "replied" for e in entries) != span.stop - span.start:
+                        raise ValueError("incomplete busy schedule")
             return dict(mode=mode, completed=capacity * 41, waiter_ns=waiter["received"] - waiter["start"])
+        for peer in peers:
+            connection(groups[peer["port"]], capacity)
 
     protected = mode in ("split", "defer") or (mode == "race" and trace.get("policy") == "cancel-read")
     if mode == "stale" or protected:

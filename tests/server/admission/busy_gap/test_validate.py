@@ -34,6 +34,13 @@ class History(TestCase):
     def move(self, port, name, **kw):
         return [replace(e, **kw) if e.port == port and e.name == name else e for e in self.rows]
 
+    def test_handover_can_observe_the_waiter_before_the_watcher(self):
+        rows = [replace(e, name="handover") if e.name == "queued" else e for e in self.rows]
+        self.assertEqual(validate.pressure(self.trace, rows)["poll_ns"], 105 * MS)
+        late = [replace(e, ns=113 * MS) if e.name == "handover" else e for e in rows]
+        with self.assertRaises(ValueError):
+            validate.pressure(self.trace, late)
+
     def test_other_slot_can_admit_the_waiter(self):
         poll = validate.pressure(self.trace, reversed(self.rows))
         self.assertEqual(poll["poll_ns"], 105 * MS)

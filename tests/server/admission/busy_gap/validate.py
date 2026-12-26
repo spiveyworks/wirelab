@@ -20,7 +20,7 @@ def pressure(trace, rows):
     timeline.ordered(waiter["start"], waiter["connected"], waiter["sent"], waiter["received"])
     timeline.ordered(waiter["start"], accepted.ns, timeline.one(waiting, "respond").ns,
                      waiter["received"])
-    polls = [e.ns for e in groups[0] if e.name == "queued" and e.slot == -1
+    polls = [e.ns for e in groups[0] if e.name in ("queued", "handover") and e.slot == -1
              and waiter["start"] <= e.ns < accepted.ns]
     if not polls:
         raise ValueError("no positive queue observation during admission")
