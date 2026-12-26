@@ -6,6 +6,8 @@ Start with [BenchmarkDotNet](../dotnet) for per-request time and managed allocat
 
 [Suspended server reads](../paired/reader#what-does-pooling-save-when-reads-suspend) isolates the cost of awaiting the first fragment and finishing a split field.
 
+[Chunked request trailers](chunk_lines/TRAILERS.md) measures allocation when the last line is buffered or arrives in a later read.
+
 [Streaming upload reads](upload_reads) measures the managed allocation and CPU cost of waiting for the next body block.
 
 [Proxy client](forward) compares the public HTTP/1.1 client with SocketsHttpHandler on identical loopback traffic.

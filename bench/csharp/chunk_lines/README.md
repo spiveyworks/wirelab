@@ -6,7 +6,8 @@ The current server [rejects request chunk extensions](../../../spec/NOT-SUPPORTE
 The last workload below now gets a 400 before the handler runs. The current
 [probe](ChunkLineProbe.cs) keeps the first three workloads and checks a 16-byte
 or 4,096-byte trailer value instead. Its CSV reports `trailer_bytes` in place of
-`extension_bytes`. The historical samples below are unchanged.
+`extension_bytes`. See the [current measurements and commands](TRAILERS.md).
+The historical samples below are unchanged.
 
 In the original experiment all four requests delivered the same 128 bytes to a buffered .NET 11 handler. **The extra managed allocation from splitting a single chunk into 128 fell from 3,040 bytes to zero.** The server allocated 919.625 bytes per chunked request on average in this hosted workload, including its share of connection setup.
 
